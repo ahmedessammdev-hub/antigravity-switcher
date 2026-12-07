@@ -69,18 +69,23 @@ impl GoogleUserInfo {
     }
 }
 
-fn oauth_client_credentials() -> (String, String) {
+fn oauth_client_credentials() -> Result<(String, String)> {
     let id = std::env::var("ANTIGRAVITY_OAUTH_CLIENT_ID")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_CLIENT_ID.to_string());
+        .unwrap_or_else(|| DEFAULT_CLIENT_ID.trim().to_string());
     let secret = std::env::var("ANTIGRAVITY_OAUTH_CLIENT_SECRET")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_CLIENT_SECRET.to_string());
-    (id, secret)
+        .unwrap_or_else(|| DEFAULT_CLIENT_SECRET.trim().to_string());
+    if id.is_empty() || secret.is_empty() {
+        bail!(
+            "Google OAuth client credentials are not configured. Set ANTIGRAVITY_OAUTH_CLIENT_ID and ANTIGRAVITY_OAUTH_CLIENT_SECRET, or install an official signed release build."
+        );
+    }
+    Ok((id, secret))
 }
 
 pub fn generate_pkce_and_state() -> (String, String, String) {
@@ -97,13 +102,13 @@ pub fn generate_pkce_and_state() -> (String, String, String) {
     (state, code_verifier, code_challenge)
 }
 
-pub fn build_auth_url(
+pub fn build_auth_url_for_client(
+    client_id: &str,
     redirect_uri: &str,
     state: &str,
     code_challenge: &str,
     login_hint: Option<&str>,
 ) -> Result<String> {
-    let (client_id, _) = oauth_client_credentials();
     let scopes = [
         "openid",
         "https://www.googleapis.com/auth/cloud-platform",
@@ -115,7 +120,7 @@ pub fn build_auth_url(
     .join(" ");
 
     let mut params: Vec<(&str, &str)> = vec![
-        ("client_id", client_id.as_str()),
+        ("client_id", client_id),
         ("redirect_uri", redirect_uri),
         ("response_type", "code"),
         ("scope", scopes.as_str()),
@@ -136,6 +141,16 @@ pub fn build_auth_url(
     Ok(url.to_string())
 }
 
+pub fn build_auth_url(
+    redirect_uri: &str,
+    state: &str,
+    code_challenge: &str,
+    login_hint: Option<&str>,
+) -> Result<String> {
+    let (client_id, _) = oauth_client_credentials()?;
+    build_auth_url_for_client(&client_id, redirect_uri, state, code_challenge, login_hint)
+}
+
 fn http_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -148,7 +163,7 @@ pub async fn exchange_code(
     redirect_uri: &str,
     code_verifier: &str,
 ) -> Result<TokenResponse> {
-    let (client_id, client_secret) = oauth_client_credentials();
+    let (client_id, client_secret) = oauth_client_credentials()?;
     let client = http_client()?;
     let resp = client
         .post(TOKEN_URL)
@@ -178,7 +193,7 @@ pub async fn refresh_access_token(refresh_token: &str) -> Result<TokenResponse> 
     if trimmed.is_empty() {
         bail!("Account has no refresh token.");
     }
-    let (client_id, client_secret) = oauth_client_credentials();
+    let (client_id, client_secret) = oauth_client_credentials()?;
     let client = http_client()?;
     let resp = client
         .post(TOKEN_URL)
@@ -282,7 +297,8 @@ mod tests {
         assert!(!verifier.is_empty());
         assert_ne!(verifier, challenge);
 
-        let url_str = build_auth_url(
+        let url_str = build_auth_url_for_client(
+            "test-client-id.apps.googleusercontent.com",
             "http://localhost:54321/oauth-callback",
             &state,
             &challenge,
@@ -291,6 +307,10 @@ mod tests {
         .unwrap();
         let parsed = Url::parse(&url_str).unwrap();
         let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(
+            pairs.get("client_id").map(String::as_str),
+            Some("test-client-id.apps.googleusercontent.com")
+        );
         assert_eq!(pairs.get("response_type").map(String::as_str), Some("code"));
         assert_eq!(pairs.get("access_type").map(String::as_str), Some("offline"));
         assert_eq!(pairs.get("prompt").map(String::as_str), Some("consent"));
@@ -304,6 +324,22 @@ mod tests {
             pairs.get("login_hint").map(String::as_str),
             Some("dev@example.com")
         );
+    }
+
+    #[test]
+    fn missing_credentials_returns_actionable_error() {
+        let env_missing = std::env::var("ANTIGRAVITY_OAUTH_CLIENT_ID")
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+            || std::env::var("ANTIGRAVITY_OAUTH_CLIENT_SECRET")
+                .unwrap_or_default()
+                .trim()
+                .is_empty();
+        if env_missing && (DEFAULT_CLIENT_ID.trim().is_empty() || DEFAULT_CLIENT_SECRET.trim().is_empty()) {
+            let err = oauth_client_credentials().unwrap_err();
+            assert!(err.to_string().contains("ANTIGRAVITY_OAUTH_CLIENT_ID"));
+        }
     }
 
     #[test]
