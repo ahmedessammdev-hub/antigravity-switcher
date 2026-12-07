@@ -6,7 +6,7 @@
 
 **Multi-Account Manager, Dual-Pool Quota Monitor & Instant Switcher for Google Antigravity (App, IDE & `agy` CLI)**
 
-[![Release](https://img.shields.io/badge/release-v2.2.0-4f46e5?style=flat-square)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v2.3.0-4f46e5?style=flat-square)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0891b2?style=flat-square)](#-installation)
 [![Stack](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20Rust%20%2B%20React%2019-f97316?style=flat-square)](#%EF%B8%8F-architecture)
 [![Security](https://img.shields.io/badge/vault-Windows%20DPAPI%20%2B%20ChaCha20--Poly1305-059669?style=flat-square)](#-security--privacy)
@@ -37,7 +37,7 @@
   - **Gemini Models** (`Weekly limit` + `5h limit`)
   - **Claude & GPT Models** (`Weekly limit` + `5h limit`)
 - **Live Automatic Token & Quota Sync** — polls the active account silently in the background (default every `60s`) and re-syncs automatically whenever you return focus to the window — no manual Refresh clicking required.
-- **Automatic 5-Hour Window Warm-Up (`Warmup 5h`)** — just like Codex Switcher, automatically pre-starts 5-hour sliding timers on launch (and right after resets) for idle `100%` accounts using a minimal 1-token ping to the lightest available model, so your backup accounts' timers tick down while staying at `100%`.
+- **Interactive 5-Hour Window Warm-Up (`Warmup All` / `Warmup Specific`)** — launch the Warm-Up Center directly from the Dashboard (or click the Flame icon on any card) to warm up **all accounts** or **specific selected accounts**, target **Both / Gemini / Claude & GPT**, optionally force-ping, and inspect transparent per-pool results (`✓ Warmed` with exact model ID & new reset countdown, `Skipped`, or exact API error) powered by Antigravity's native SSE `v1internal:streamGenerateContent?alt=sse` protocol with thinking-model safe payloads and `isInternal` filtering.
 
 ### 📈 Analytics, Smart Rotation & Desktop HUD
 - **Combined Pool Capacity** — sums ready quota across all healthy accounts (e.g. `194% Gemini 5H` · `290% Claude/GPT`).
@@ -103,7 +103,7 @@
 ## 📦 Installation
 
 ### Option 1 — Windows Installer (Recommended)
-1. Download **`Antigravity Switcher_2.2.0_x64-setup.exe`** from the [Releases](../../releases) page.
+1. Download **`Antigravity Switcher_2.3.0_x64-setup.exe`** from the [Releases](../../releases) page.
 2. Run the NSIS installer — it installs cleanly for your Windows user with optional Launch on Windows Startup.
 3. Click **Add Account → Generate Login Link & Sign In** (or **Capture Live** if you are already signed into Antigravity).
 
@@ -136,8 +136,9 @@ agysw rollback
 agysw next --pool balanced
 agysw next --pool claude
 
-# Pre-start 5-hour sliding windows for idle 100% accounts
-agysw warmup --all
+# Pre-start 5-hour sliding windows (all or specific account, choose pool: both|gemini|claude)
+agysw warmup --all --pool both
+agysw warmup "Maya Chen" --pool gemini --force
 
 # Live quota analytics, burn rate & upcoming reset timeline
 agysw analytics
@@ -226,7 +227,7 @@ pnpm exec tauri build --bundles nsis
 ```
 
 Built artifacts appear in:
-- `src-tauri/target/release/bundle/nsis/Antigravity Switcher_2.2.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/Antigravity Switcher_2.3.0_x64-setup.exe`
 - `src-tauri/target/release/antigravity-switcher.exe`
 - `src-tauri/target/release/antigravity-web.exe`
 - `src-tauri/target/release/agysw.exe`

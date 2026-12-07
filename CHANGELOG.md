@@ -4,6 +4,24 @@ All notable changes to **Antigravity Switcher** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-07
+
+### Added
+- **Interactive Dashboard Warm-Up Center (`WarmupModal`)**:
+  - Choose **Warmup All** or **Warmup Specific** (multi-account checklist with live `Idle 100%` / countdown badges + `Idle 100%` quick-select filter).
+  - Pick target pools (**Both Gemini & Claude/GPT**, **Gemini Models only**, or **Claude & GPT only**) and optional **Force Ping** mode.
+  - Direct **Flame (Warm-Up)** button right on every Google OAuth account card and in the top bar.
+  - Transparent live **Per-Pool Results** displaying exact `model_used` + new `Resets in ...` countdown on success, skip reason, or exact concise Google API error message on failure (zero silent error swallowing).
+- **CLI `--pool` option** for `agysw warmup [--pool both|gemini|claude] [--all | <query>] [--force]`.
+
+### Fixed
+- **Warm-Up Protocol Overhaul (`quota.rs`)**:
+  - Switched primary warm-up inference to Antigravity's native SSE endpoint (`v1internal:streamGenerateContent?alt=sse` with `Accept: text/event-stream` and `request.sessionId`), aborting immediately after the first accepted SSE chunk to keep token cost minimal.
+  - Fixed `HTTP 400 INVALID_ARGUMENT` on thinking-capable models (`Gemini 4 Neon/Carbon`, `Claude Opus/Sonnet 5.5`) by omitting conflicting `maxOutputTokens: 1` and `temperature: 0.0` when `supportsThinking: true`.
+  - Filtered out `isInternal: true` and non-chat utility models (`tab_*`, `image`, `embed`, `tts`, `veo`) from `fetchAvailableModels` and `select_warmup_models`.
+  - Automatically resolves the account's real `cloudaicompanionProject` via `loadCodeAssist` before sending warm-up requests instead of falling back to `"aicode-consumers"`.
+  - Fixed `useSwitcher.ts` swallowing warm-up failures as *"All 5h windows are already active"*.
+
 ## [2.2.0] - 2026-12-07
 
 ### Added
