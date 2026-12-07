@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowDownToLine,
   Command,
   Flame,
   LayoutGrid,
@@ -28,6 +29,7 @@ import {
   SettingsPanel,
   Sidebar,
   SwitchProgressModal,
+  UpdateModal,
   WarmupModal,
   type NavSection,
 } from "./components";
@@ -58,6 +60,8 @@ export function App() {
     showToast,
     blockedSwitch,
     setBlockedSwitch,
+    availableUpdate,
+    checkingUpdate,
     refreshAll,
     updateSettings,
     requestSwitch,
@@ -70,6 +74,8 @@ export function App() {
     rotateNextReady,
     warmupAccounts,
     toggleHud,
+    checkForUpdates,
+    skipUpdateVersion,
   } = useSwitcher();
 
   const [section, setSection] = useState<NavSection>("accounts");
@@ -79,6 +85,8 @@ export function App() {
 
   const [showAdd, setShowAdd] = useState(false);
   const [reauthAccount, setReauthAccount] = useState<AccountSummary | null>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
   const [warmupModalState, setWarmupModalState] = useState<{
     open: boolean;
     initialAccountId: string | null;
@@ -230,11 +238,13 @@ export function App() {
         section={section}
         accountCount={accounts.length}
         hudEnabled={settings.hud_enabled}
+        updateVersion={availableUpdate?.available ? availableUpdate.latest_version : null}
         diagnostics={diagnostics}
         onSelectSection={setSection}
         onToggleLanguage={handleToggleLanguage}
         onCycleTheme={handleCycleTheme}
         onToggleHud={() => void toggleHud()}
+        onOpenUpdate={() => setShowUpdateModal(true)}
         onLaunchApp={(kind) => void handleLaunchApp(kind)}
       />
 
@@ -323,6 +333,37 @@ export function App() {
         </header>
 
         <main className="flex-1 p-6 space-y-5 max-w-6xl w-full mx-auto">
+          {availableUpdate?.available && !availableUpdate.skipped && !dismissedUpdateBanner && (
+            <div className="p-3.5 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 text-indigo-900 dark:text-indigo-100">
+                <ArrowDownToLine className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>
+                  <strong>
+                    {t(lang, "updateBannerTitle")} v{availableUpdate.latest_version}
+                  </strong>{" "}
+                  — {t(lang, "updateBannerSubtitle")} (v{availableUpdate.current_version})
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDismissedUpdateBanner(true)}
+                  className="px-2.5 py-1.5 rounded-lg text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 font-medium cursor-pointer"
+                >
+                  {t(lang, "updateLaterBtn")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowUpdateModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  {t(lang, "updateBannerCta")}
+                </button>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
               <span>{error}</span>
@@ -566,7 +607,15 @@ export function App() {
             <SettingsPanel
               lang={lang}
               settings={settings}
+              checkingUpdate={checkingUpdate}
               onSave={updateSettings}
+              onCheckUpdate={async () => {
+                const info = await checkForUpdates(true);
+                if (info?.available) {
+                  setDismissedUpdateBanner(false);
+                  setShowUpdateModal(true);
+                }
+              }}
               onNotify={showToast}
               onRefreshAccounts={() => void refreshAll()}
             />
@@ -673,6 +722,15 @@ export function App() {
           lang={lang}
           stage={switchStage}
           accountName={switchTargetName}
+        />
+      )}
+
+      {showUpdateModal && availableUpdate?.available && (
+        <UpdateModal
+          lang={lang}
+          update={availableUpdate}
+          onClose={() => setShowUpdateModal(false)}
+          onSkip={(ver) => skipUpdateVersion(ver)}
         />
       )}
 

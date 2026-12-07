@@ -38,15 +38,15 @@ export async function invokeBackend<T>(
   return JSON.parse(text) as T;
 }
 
-export async function listenEvent(
+export async function listenEvent<T = unknown>(
   eventName: string,
-  handler: () => void,
+  handler: (payload: T) => void,
 ): Promise<() => void> {
   if (!isTauriRuntime()) {
     return () => {};
   }
   const { listen } = await import("@tauri-apps/api/event");
-  const unlisten = await listen(eventName, () => handler());
+  const unlisten = await listen<T>(eventName, (ev) => handler(ev.payload));
   return unlisten;
 }
 

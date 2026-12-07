@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, CalendarClock, Copy, Download, FolderOpen, Play, Shield, Upload } from "lucide-react";
+import { Bell, CalendarClock, Copy, Download, FolderOpen, Play, RefreshCw, Shield, Sparkles, Upload } from "lucide-react";
 import { formatRelativeTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { invokeBackend, isTauriRuntime } from "../lib/platform";
@@ -17,7 +17,9 @@ import type {
 interface SettingsPanelProps {
   lang: LanguageMode;
   settings: AppSettings;
+  checkingUpdate?: boolean;
   onSave: (next: AppSettings) => Promise<AppSettings>;
+  onCheckUpdate?: () => Promise<void>;
   onNotify: (msg: string) => void;
   onRefreshAccounts: () => void;
 }
@@ -25,7 +27,9 @@ interface SettingsPanelProps {
 export function SettingsPanel({
   lang,
   settings,
+  checkingUpdate = false,
   onSave,
+  onCheckUpdate,
   onNotify,
   onRefreshAccounts,
 }: SettingsPanelProps) {
@@ -746,6 +750,59 @@ export function SettingsPanel({
           >
             <Copy className="w-3.5 h-3.5" />
             {t(lang, "exportSlim")}
+          </button>
+        </div>
+      </section>
+
+      {/* Signed GitHub Auto-Updates */}
+      <section className="rounded-xl border border-zinc-200 dark:border-[#232735] bg-white dark:bg-[#13161F] p-5 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-bold text-sm text-zinc-900 dark:text-white">
+            <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <span>{t(lang, "updatesSectionTitle")}</span>
+          </div>
+          <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#1E2333] text-zinc-600 dark:text-zinc-300 font-medium tabular-nums">
+            v2.4.0
+          </span>
+        </div>
+
+        <label className="flex items-center gap-2.5 text-[13px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.auto_check_updates}
+            onChange={(e) =>
+              setDraft({ ...draft, auto_check_updates: e.target.checked })
+            }
+          />
+          {t(lang, "autoCheckUpdatesLabel")}
+        </label>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          {isTauriRuntime() && onCheckUpdate ? (
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => void onCheckUpdate()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-[#232735] hover:bg-zinc-50 dark:hover:bg-[#1A1E2A] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+              <span>
+                {checkingUpdate ? t(lang, "checkingUpdatesBtn") : t(lang, "checkUpdatesBtn")}
+              </span>
+            </button>
+          ) : (
+            <span className="text-zinc-500 dark:text-zinc-400">
+              {t(lang, "updatesDesktopOnlyHint")}
+            </span>
+          )}
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            {t(lang, "saveChanges")}
           </button>
         </div>
       </section>

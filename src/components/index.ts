@@ -15,5 +15,6 @@ export { QuotaSummaryStrip } from "./QuotaSummaryStrip";
 export { SettingsPanel } from "./SettingsPanel";
 export { Sidebar, type NavSection } from "./Sidebar";
 export { SwitchProgressModal } from "./SwitchProgressModal";
+export { UpdateModal } from "./UpdateModal";
 export { UsagePoolsPanel } from "./UsagePoolsPanel";
 export { WarmupModal } from "./WarmupModal";

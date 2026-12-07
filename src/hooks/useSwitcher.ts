@@ -13,6 +13,7 @@ import type {
   SwitchHistoryEntry,
   SwitchOutcome,
   SwitchTarget,
+  UpdateInfo,
   WarmupOutcome,
 } from "../types";
 
@@ -47,6 +48,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   auto_backup_keep_count: 7,
   auto_backup_last_at: null,
   auto_backup_has_passphrase: false,
+  auto_check_updates: true,
+  skipped_update_version: null,
 };
 
 export interface BlockedSwitchState {
@@ -79,6 +82,8 @@ export function useSwitcher() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [blockedSwitch, setBlockedSwitch] = useState<BlockedSwitchState | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const startupQuotaTriggered = useRef(false);
   const lastLivePollMs = useRef(0);
 
@@ -144,11 +149,20 @@ export function useSwitcher() {
     });
     let unlistenAcc: (() => void) | undefined;
     let unlistenSet: (() => void) | undefined;
+    let unlistenUpd: (() => void) | undefined;
     void listenEvent("accounts-changed", () => void refreshAll()).then((fn) => {
       unlistenAcc = fn;
     });
     void listenEvent("settings-changed", () => void refreshAll()).then((fn) => {
       unlistenSet = fn;
+    });
+    void listenEvent("update-available", (raw) => {
+      const info = raw as UpdateInfo;
+      if (info?.available && !info.skipped) {
+        setAvailableUpdate(info);
+      }
+    }).then((fn) => {
+      unlistenUpd = fn;
     });
 
     // Silent live sync when user returns to window after using Antigravity (no Refresh click needed!)
@@ -167,6 +181,7 @@ export function useSwitcher() {
     return () => {
       unlistenAcc?.();
       unlistenSet?.();
+      unlistenUpd?.();
       window.removeEventListener("focus", onFocusSync);
       document.removeEventListener("visibilitychange", onFocusSync);
     };
@@ -443,6 +458,48 @@ export function useSwitcher() {
     }
   }, [refreshAll]);
 
+  const checkForUpdates = useCallback(
+    async (manual = true): Promise<UpdateInfo | null> => {
+      setCheckingUpdate(true);
+      try {
+        const info = await invokeBackend<UpdateInfo>("check_for_update", {
+          respectSkipped: !manual,
+        });
+        if (info.available && (!info.skipped || manual)) {
+          setAvailableUpdate(info);
+        } else if (manual) {
+          showToast(
+            `${t(settings.language, "updateUpToDate")} (v${info.current_version})`,
+          );
+        }
+        return info;
+      } catch (err) {
+        if (manual) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+        return null;
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [settings.language, showToast],
+  );
+
+  const skipUpdateVersion = useCallback(
+    async (version: string) => {
+      try {
+        const saved = await invokeBackend<AppSettings>("skip_update_version", {
+          version,
+        });
+        setSettings(saved);
+        setAvailableUpdate(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
   return {
     accounts,
     settings,
@@ -462,6 +519,9 @@ export function useSwitcher() {
     showToast,
     blockedSwitch,
     setBlockedSwitch,
+    availableUpdate,
+    setAvailableUpdate,
+    checkingUpdate,
     refreshAll,
     updateSettings,
     requestSwitch,
@@ -476,5 +536,7 @@ export function useSwitcher() {
     warmupAll,
     warmupOne,
     toggleHud,
+    checkForUpdates,
+    skipUpdateVersion,
   };
 }

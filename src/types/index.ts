@@ -106,6 +106,8 @@ export interface AppSettings {
   auto_backup_keep_count: number;
   auto_backup_last_at: string | null;
   auto_backup_has_passphrase: boolean;
+  auto_check_updates: boolean;
+  skipped_update_version: string | null;
 }
 
 export interface SwitchHistoryEntry {
@@ -256,4 +258,20 @@ export interface WarmupOutcome {
   results: WarmupPoolResult[];
   skipped_reason: string | null;
   error: string | null;
+}
+
+export interface UpdateInfo {
+  available: boolean;
+  current_version: string;
+  latest_version: string | null;
+  notes: string | null;
+  published_at: string | null;
+  skipped: boolean;
+}
+
+export interface UpdateDownloadProgress {
+  event: "started" | "progress" | "installing" | "finished" | string;
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
 }

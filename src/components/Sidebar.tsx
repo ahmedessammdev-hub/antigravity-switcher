@@ -24,11 +24,13 @@ interface SidebarProps {
   section: NavSection;
   accountCount: number;
   hudEnabled: boolean;
+  updateVersion?: string | null;
   diagnostics: SurfaceDiagnostics | null;
   onSelectSection: (s: NavSection) => void;
   onToggleLanguage: () => void;
   onCycleTheme: () => void;
   onToggleHud: () => void;
+  onOpenUpdate?: () => void;
   onLaunchApp: (kind: "app" | "ide") => void;
 }
 
@@ -38,11 +40,13 @@ export function Sidebar({
   section,
   accountCount,
   hudEnabled,
+  updateVersion = null,
   diagnostics,
   onSelectSection,
   onToggleLanguage,
   onCycleTheme,
   onToggleHud,
+  onOpenUpdate,
   onLaunchApp,
 }: SidebarProps) {
   const navItems: { id: NavSection; label: string; icon: typeof Users; badge?: number }[] = [
@@ -62,7 +66,19 @@ export function Sidebar({
             <h1 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100 truncate">
               {t(lang, "appTitle")}
             </h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">v2.3.0</p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">v2.4.0</p>
+              {updateVersion && onOpenUpdate && (
+                <button
+                  type="button"
+                  onClick={onOpenUpdate}
+                  className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold hover:bg-emerald-500/25 cursor-pointer tabular-nums"
+                  title={t(lang, "updateBannerCta")}
+                >
+                  ↑ v{updateVersion}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
