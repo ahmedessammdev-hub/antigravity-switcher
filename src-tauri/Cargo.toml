@@ -1,0 +1,55 @@
+[package]
+name = "antigravity-switcher"
+version = "2.2.0"
+description = "Multi-account manager and instant switcher for Google Antigravity (App, IDE & CLI)"
+authors = ["Antigravity Switcher"]
+edition = "2021"
+default-run = "antigravity-switcher"
+
+[lib]
+name = "antigravity_switcher_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "antigravity-switcher"
+path = "src/main.rs"
+
+[[bin]]
+name = "antigravity-web"
+path = "src/bin/antigravity-web.rs"
+
+[[bin]]
+name = "agysw"
+path = "src/bin/agysw.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+dirs = "6"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.9"
+thiserror = "2"
+anyhow = "1"
+flate2 = "1"
+chacha20poly1305 = "0.10"
+pbkdf2 = "0.12"
+sysinfo = "0.35"
+tiny_http = "0.12"
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+url = "2"
+open = "5"
