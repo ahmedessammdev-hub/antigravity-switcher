@@ -383,49 +383,55 @@ export function useSwitcher() {
     [requestSwitch, settings.default_switch_target, settings.language, showToast],
   );
 
-  const warmupAll = useCallback(async () => {
-    setWarmingUp(true);
-    try {
-      const outcomes = await invokeBackend<WarmupOutcome[]>("warmup_all_accounts", {
-        force: false,
-      });
-      const count = outcomes.filter((o) => o.warmed_pools.length > 0).length;
-      showToast(
-        count > 0
-          ? `${t(settings.language, "warmupDoneMsg")} (${count})`
-          : t(settings.language, "warmupAlreadyActiveMsg"),
-      );
-      await refreshAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setWarmingUp(false);
-    }
-  }, [refreshAll, settings.language, showToast]);
-
-  const warmupOne = useCallback(
-    async (account: AccountSummary) => {
+  const warmupAccounts = useCallback(
+    async (opts: { accountIds: string[] | null; pools: string; force: boolean }) => {
       setWarmingUp(true);
       try {
-        const out = await invokeBackend<WarmupOutcome>("warmup_account", {
-          accountId: account.id,
-          force: false,
+        const outcomes = await invokeBackend<WarmupOutcome[]>("warmup_accounts", {
+          accountIds: opts.accountIds,
+          pools: opts.pools,
+          force: opts.force,
         });
-        if (out.warmed_pools.length > 0) {
-          showToast(`${t(settings.language, "warmupDoneMsg")}: ${account.name}`);
-        } else if (out.error) {
-          setError(out.error);
+        const warmedCount = outcomes.reduce((sum, o) => sum + o.warmed_pools.length, 0);
+        const failedCount = outcomes.reduce(
+          (sum, o) => sum + (o.results?.filter((r) => r.status === "failed").length ?? 0),
+          0,
+        );
+        if (warmedCount > 0 && failedCount === 0) {
+          showToast(`${t(settings.language, "warmupDoneMsg")} (${warmedCount})`);
+        } else if (failedCount > 0) {
+          showToast(
+            `${t(settings.language, "warmupDoneMsg")}: ${warmedCount} · ${t(settings.language, "warmupFailedLabel")}: ${failedCount}`,
+          );
         } else {
           showToast(t(settings.language, "warmupAlreadyActiveMsg"));
         }
         await refreshAll();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        return outcomes;
       } finally {
         setWarmingUp(false);
       }
     },
     [refreshAll, settings.language, showToast],
+  );
+
+  const warmupAll = useCallback(async () => {
+    await warmupAccounts({
+      accountIds: null,
+      pools: settings.auto_warmup_pools,
+      force: false,
+    });
+  }, [settings.auto_warmup_pools, warmupAccounts]);
+
+  const warmupOne = useCallback(
+    async (account: AccountSummary) => {
+      await warmupAccounts({
+        accountIds: [account.id],
+        pools: settings.auto_warmup_pools,
+        force: false,
+      });
+    },
+    [settings.auto_warmup_pools, warmupAccounts],
   );
 
   const toggleHud = useCallback(async () => {
@@ -466,6 +472,7 @@ export function useSwitcher() {
     rollback,
     toggleMask,
     rotateNextReady,
+    warmupAccounts,
     warmupAll,
     warmupOne,
     toggleHud,

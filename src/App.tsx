@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Command,
+  Flame,
   LayoutGrid,
   List,
   MonitorDown,
@@ -27,6 +28,7 @@ import {
   SettingsPanel,
   Sidebar,
   SwitchProgressModal,
+  WarmupModal,
   type NavSection,
 } from "./components";
 import { useSwitcher } from "./hooks/useSwitcher";
@@ -66,8 +68,7 @@ export function App() {
     rollback,
     toggleMask,
     rotateNextReady,
-    warmupAll,
-    warmupOne,
+    warmupAccounts,
     toggleHud,
   } = useSwitcher();
 
@@ -78,6 +79,10 @@ export function App() {
 
   const [showAdd, setShowAdd] = useState(false);
   const [reauthAccount, setReauthAccount] = useState<AccountSummary | null>(null);
+  const [warmupModalState, setWarmupModalState] = useState<{
+    open: boolean;
+    initialAccountId: string | null;
+  }>({ open: false, initialAccountId: null });
   const [editingAccount, setEditingAccount] = useState<AccountSummary | null>(null);
   const [inspectingId, setInspectingId] = useState<string | null>(null);
   const [deletingAccount, setDeletingAccount] = useState<AccountSummary | null>(null);
@@ -265,15 +270,25 @@ export function App() {
             </button>
 
             {section === "accounts" && accounts.length > 0 && (
-              <button
-                type="button"
-                disabled={refreshingAll}
-                onClick={() => void refreshAllQuotas()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-[#232735] bg-white dark:bg-[#13161F] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-[#1A1E2A] transition cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? "animate-spin" : ""}`} />
-                <span>{refreshingAll ? t(lang, "refreshing") : t(lang, "refreshAllQuotas")}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setWarmupModalState({ open: true, initialAccountId: null })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-amber-300 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition cursor-pointer"
+                >
+                  <Flame className={`w-3.5 h-3.5 ${warmingUp ? "animate-pulse" : ""}`} />
+                  <span>{t(lang, "warmupAllBtn")}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={refreshingAll}
+                  onClick={() => void refreshAllQuotas()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-[#232735] bg-white dark:bg-[#13161F] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-[#1A1E2A] transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? "animate-spin" : ""}`} />
+                  <span>{refreshingAll ? t(lang, "refreshing") : t(lang, "refreshAllQuotas")}</span>
+                </button>
+              </>
             )}
 
             {hasPrevious && (
@@ -342,7 +357,9 @@ export function App() {
                 onChangeTarget={handleChangeTarget}
                 onSyncTokens={() => void handleSyncTokens()}
                 onRotateNext={() => void rotateNextReady("balanced")}
-                onWarmupAll={() => void warmupAll()}
+                onWarmupAll={() =>
+                  setWarmupModalState({ open: true, initialAccountId: null })
+                }
                 onCaptureLive={() => void captureActive().catch((e) => setError(String(e)))}
                 onInspectActive={
                   activeAccount ? () => setInspectingId(activeAccount.id) : undefined
@@ -497,7 +514,9 @@ export function App() {
                       onInspect={() => setInspectingId(acc.id)}
                       onRefreshQuota={() => void refreshAccountQuota(acc)}
                       onReauth={() => setReauthAccount(acc)}
-                      onWarmup={() => void warmupOne(acc)}
+                      onWarmup={() =>
+                        setWarmupModalState({ open: true, initialAccountId: acc.id })
+                      }
                       onEdit={() => setEditingAccount(acc)}
                       onDelete={() => setDeletingAccount(acc)}
                       onTogglePin={() => void handleTogglePin(acc)}
@@ -605,13 +624,27 @@ export function App() {
             setReauthAccount(inspectingAccount);
             setInspectingId(null);
           }}
-          onWarmup={() => void warmupOne(inspectingAccount)}
+          onWarmup={() => {
+            setWarmupModalState({ open: true, initialAccountId: inspectingAccount.id });
+            setInspectingId(null);
+          }}
           onEdit={() => {
             setEditingAccount(inspectingAccount);
             setInspectingId(null);
           }}
           onCopyEmail={() => void handleCopyEmail(inspectingAccount)}
           onCopyCli={() => void handleCopyCli(inspectingAccount)}
+        />
+      )}
+
+      {warmupModalState.open && (
+        <WarmupModal
+          lang={lang}
+          accounts={accounts}
+          defaultPools={settings.auto_warmup_pools}
+          initialAccountId={warmupModalState.initialAccountId}
+          onClose={() => setWarmupModalState({ open: false, initialAccountId: null })}
+          onRunWarmup={(opts) => warmupAccounts(opts)}
         />
       )}
 

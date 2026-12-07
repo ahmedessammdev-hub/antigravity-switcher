@@ -183,15 +183,25 @@ export function AccountCard({
 
           <div className="flex items-center gap-1 shrink-0" ref={menuRef}>
             {account.auth_mode === "google_o_auth" && (
-              <button
-                type="button"
-                disabled={refreshing}
-                onClick={onRefreshQuota}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#1E2333] transition cursor-pointer disabled:opacity-50"
-                title={t(lang, "refreshTokenBtn")}
-              >
-                <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onWarmup}
+                  className="p-1.5 rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+                  title={t(lang, "warmupOneBtn")}
+                >
+                  <Flame className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  onClick={onRefreshQuota}
+                  className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#1E2333] transition cursor-pointer disabled:opacity-50"
+                  title={t(lang, "refreshTokenBtn")}
+                >
+                  <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+                </button>
+              </>
             )}
 
             <div className="relative">

@@ -241,10 +241,19 @@ export interface AutoBackupStatus {
   message: string;
 }
 
+export interface WarmupPoolResult {
+  pool: "gemini" | "claude_gpt" | string;
+  status: "warmed" | "skipped" | "failed" | string;
+  model_used: string | null;
+  new_reset_at: string | null;
+  detail: string | null;
+}
+
 export interface WarmupOutcome {
   account_id: string;
   account_name: string;
   warmed_pools: string[];
+  results: WarmupPoolResult[];
   skipped_reason: string | null;
   error: string | null;
 }

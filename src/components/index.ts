@@ -16,3 +16,4 @@ export { SettingsPanel } from "./SettingsPanel";
 export { Sidebar, type NavSection } from "./Sidebar";
 export { SwitchProgressModal } from "./SwitchProgressModal";
 export { UsagePoolsPanel } from "./UsagePoolsPanel";
+export { WarmupModal } from "./WarmupModal";

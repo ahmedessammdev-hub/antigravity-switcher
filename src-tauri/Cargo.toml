@@ -1,6 +1,6 @@
 [package]
 name = "antigravity-switcher"
-version = "2.2.0"
+version = "2.3.0"
 description = "Multi-account manager and instant switcher for Google Antigravity (App, IDE & CLI)"
 authors = ["Antigravity Switcher"]
 edition = "2021"
