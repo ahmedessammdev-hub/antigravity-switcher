@@ -15,6 +15,7 @@
     "core:window:allow-toggle-maximize",
     "opener:default",
     "dialog:default",
-    "process:default"
+    "process:default",
+    "updater:default"
   ]
 }

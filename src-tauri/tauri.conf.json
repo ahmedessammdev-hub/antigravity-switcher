@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Antigravity Switcher",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "identifier": "com.antigravity.switcher",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -28,6 +28,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
@@ -35,5 +36,16 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2NjZCNEQ1NEY5QkM1ODMKUldTRHhadFAxYlJtMW51ei82eEdEZ1dQVXZlbitka2xTMTVONnlVQUdpT1U2OGpycGRqYUVndGIK",
+      "endpoints": [
+        "https://github.com/ahmedessammdev-hub/antigravity-switcher/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

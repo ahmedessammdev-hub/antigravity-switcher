@@ -32,7 +32,7 @@ use crate::types::{
     parse_jwt_claims, AccountQuota, AccountSummary, AppSettings, AuthData, AuthMode,
     AutoBackupStatus, CloseProcessesResult, LiveSessionInfo, OAuthLoginInfo, PrepareSigninOutcome,
     ProcessCheckResult, QuotaAnalytics, QuotaSnapshot, StoredAccount, SurfaceDiagnostics,
-    SwitchHistoryEntry, SwitchOutcome, SwitchTarget, WarmupOutcome, WarmupPoolResult,
+    SwitchHistoryEntry, SwitchOutcome, SwitchTarget, UpdateInfo, WarmupOutcome, WarmupPoolResult,
 };
 
 pub const ACCOUNTS_CHANGED_EVENT: &str = "accounts-changed";
@@ -1412,6 +1412,19 @@ pub fn op_import_slim_text(text: String) -> Result<(usize, usize)> {
     Ok(counts)
 }
 
+pub fn op_skip_update_version(version: String) -> Result<AppSettings> {
+    let _g = STORE_LOCK.lock().unwrap();
+    let mut settings = load_settings().unwrap_or_default();
+    let cleaned = version.trim().trim_start_matches('v').trim_start_matches('V').to_string();
+    settings.skipped_update_version = if cleaned.is_empty() { None } else { Some(cleaned) };
+    save_settings(&settings)?;
+    Ok(settings.sanitized_for_client())
+}
+
+pub fn op_get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
 pub fn op_launch_antigravity_app(kind: String) -> Result<String> {
     let settings = load_settings().unwrap_or_default();
     let installs = process::detect_installations(&settings);
@@ -1922,6 +1935,35 @@ pub fn hide_tray_window(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command]
+pub async fn check_for_update(
+    app: AppHandle,
+    respect_skipped: Option<bool>,
+) -> Result<UpdateInfo, String> {
+    crate::updater::check_update(&app, respect_skipped.unwrap_or(false))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(app: AppHandle) -> Result<(), String> {
+    crate::updater::download_and_install(&app)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn skip_update_version(app: AppHandle, version: String) -> Result<AppSettings, String> {
+    let res = op_skip_update_version(version).map_err(|e| e.to_string())?;
+    let _ = app.emit(SETTINGS_CHANGED_EVENT, &res);
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    op_get_app_version()
 }
 
 pub fn restore_main_window(app: &AppHandle) -> tauri::Result<()> {

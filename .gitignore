@@ -4,6 +4,8 @@ src-tauri/target/
 src-tauri/gen/
 release/
 *.agysw
+*.key
+*.sig
 *.log
 .env
 .env.*

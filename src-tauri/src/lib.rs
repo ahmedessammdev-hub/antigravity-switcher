@@ -3,6 +3,8 @@ pub mod commands;
 #[cfg(desktop)]
 pub mod tray;
 pub mod types;
+#[cfg(desktop)]
+pub mod updater;
 
 use std::time::Duration;
 
@@ -40,6 +42,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             #[cfg(desktop)]
             {
@@ -95,13 +98,53 @@ pub fn run() {
 
                     let mut elapsed_full_secs: u64 = 0;
                     let mut elapsed_live_secs: u64 = 0;
+                    let mut elapsed_update_secs: u64 = 0;
+                    let mut initial_update_checked = false;
+                    let mut last_notified_update_version: Option<String> = None;
                     let mut ticker = tokio::time::interval(Duration::from_secs(30));
                     ticker.tick().await;
                     loop {
                         ticker.tick().await;
                         elapsed_full_secs += 30;
                         elapsed_live_secs += 30;
+                        elapsed_update_secs += 30;
                         let current = auth::storage::load_settings().unwrap_or_default();
+
+                        // Signed GitHub update check (5s+ after startup, then every 6 hours)
+                        if current.auto_check_updates
+                            && (!initial_update_checked || elapsed_update_secs >= 21_600)
+                        {
+                            initial_update_checked = true;
+                            elapsed_update_secs = 0;
+                            if let Ok(info) = updater::check_update(&handle, true).await {
+                                if info.available && !info.skipped {
+                                    let _ = handle.emit(updater::UPDATE_AVAILABLE_EVENT, &info);
+                                    if let Some(ref latest_ver) = info.latest_version {
+                                        if last_notified_update_version.as_deref()
+                                            != Some(latest_ver.as_str())
+                                        {
+                                            last_notified_update_version = Some(latest_ver.clone());
+                                            let is_ar =
+                                                current.language == types::LanguageMode::Ar;
+                                            let (title, body) = if is_ar {
+                                                (
+                                                    format!("تحديث جديد متاح v{latest_ver}"),
+                                                    "افتح Antigravity Switcher واضغط تحديث الآن للتثبيت التلقائي بضغطة واحدة.".to_string(),
+                                                )
+                                            } else {
+                                                (
+                                                    format!("Update Available: v{latest_ver}"),
+                                                    "Open Antigravity Switcher and click Update Now to install automatically.".to_string(),
+                                                )
+                                            };
+                                            auth::analytics::dispatch_windows_notification(
+                                                &title, &body,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         // Scheduled encrypted auto-backup check
                         if current.auto_backup_enabled {
@@ -212,6 +255,10 @@ pub fn run() {
             commands::open_main_window,
             commands::hide_tray_window,
             commands::quit_app,
+            commands::check_for_update,
+            commands::download_and_install_update,
+            commands::skip_update_version,
+            commands::get_app_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Antigravity Switcher");

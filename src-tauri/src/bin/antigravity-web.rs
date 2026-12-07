@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use antigravity_switcher_lib::commands;
-use antigravity_switcher_lib::types::{AppSettings, SwitchTarget};
+use antigravity_switcher_lib::types::{AppSettings, SwitchTarget, UpdateInfo};
 use serde::Deserialize;
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 
@@ -238,6 +238,12 @@ struct WarmupAccountsArgs {
     account_ids: Option<Vec<String>>,
     pools: Option<String>,
     force: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SkipUpdateArgs {
+    version: String,
 }
 
 #[derive(Deserialize)]
@@ -556,6 +562,25 @@ fn dispatch_invoke(
         }
         "toggle_hud_window" | "set_hud_visible" | "get_hud_visible" => {
             Ok(serde_json::Value::Bool(false))
+        }
+        "get_app_version" => Ok(serde_json::Value::String(commands::op_get_app_version())),
+        "check_for_update" => serde_json::to_value(UpdateInfo {
+            available: false,
+            current_version: commands::op_get_app_version(),
+            latest_version: None,
+            notes: None,
+            published_at: None,
+            skipped: false,
+        })
+        .map_err(|e| e.to_string()),
+        "skip_update_version" => {
+            let a = parse!(SkipUpdateArgs);
+            commands::op_skip_update_version(a.version)
+                .and_then(|v| Ok(serde_json::to_value(v)?))
+                .map_err(|e| e.to_string())
+        }
+        "download_and_install_update" => {
+            Err("In-app auto-update is supported in the Desktop App.".to_string())
         }
         "export_encrypted_backup" => {
             let a = parse!(BackupFileArgs);

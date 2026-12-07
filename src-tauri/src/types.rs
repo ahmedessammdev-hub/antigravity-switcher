@@ -392,6 +392,9 @@ pub struct AppSettings {
     pub auto_backup_passphrase_dpapi: Option<String>,
     #[serde(default)]
     pub auto_backup_has_passphrase: bool,
+    // v2.4.0: Signed GitHub Auto-Updater
+    pub auto_check_updates: bool,
+    pub skipped_update_version: Option<String>,
 }
 
 impl AppSettings {
@@ -441,6 +444,8 @@ impl Default for AppSettings {
             auto_backup_last_at: None,
             auto_backup_passphrase_dpapi: None,
             auto_backup_has_passphrase: false,
+            auto_check_updates: true,
+            skipped_update_version: None,
         }
     }
 }
@@ -604,6 +609,24 @@ pub struct WarmupOutcome {
     pub results: Vec<WarmupPoolResult>,
     pub skipped_reason: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateInfo {
+    pub available: bool,
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub notes: Option<String>,
+    pub published_at: Option<String>,
+    pub skipped: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateDownloadProgress {
+    pub event: String, // "started" | "progress" | "installing" | "finished"
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
