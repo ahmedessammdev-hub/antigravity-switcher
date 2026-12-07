@@ -33,6 +33,12 @@ const FETCH_MODELS_ENDPOINTS: [&str; 3] = [
     "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
 ];
 
+const STREAM_GENERATE_ENDPOINTS: [&str; 3] = [
+    "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse",
+    "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:streamGenerateContent?alt=sse",
+    "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse",
+];
+
 const GENERATE_CONTENT_ENDPOINTS: [&str; 3] = [
     "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
     "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:generateContent",
@@ -124,6 +130,8 @@ struct RawModelInfo {
     #[serde(rename = "supportsThinking")]
     supports_thinking: Option<bool>,
     recommended: Option<bool>,
+    #[serde(rename = "isInternal")]
+    is_internal: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -562,6 +570,9 @@ async fn fetch_models(
                     if parsed.deprecated_model_ids.contains_key(&model_id) {
                         continue;
                     }
+                    if info.is_internal.unwrap_or(false) || is_non_chat_model_id(&model_id) {
+                        continue;
+                    }
                     let Some(qi) = info.quota_info else {
                         continue;
                     };
@@ -636,10 +647,45 @@ pub fn pool_needs_5h_warmup(
     }
 }
 
-/// Picks the lightest available model IDs from `fetchAvailableModels` for the target pool.
-pub fn select_warmup_models(models: &[ModelQuotaInfo], pool: &str) -> Vec<String> {
+fn is_non_chat_model_id(model_id: &str) -> bool {
+    let l = model_id.trim().to_ascii_lowercase();
+    l.starts_with("tab_")
+        || l.starts_with("chat_")
+        || l.contains("embed")
+        || l.contains("imagen")
+        || l.contains("image-gen")
+        || l.contains("image_gen")
+        || l.contains("-image")
+        || l.contains("tts")
+        || l.contains("whisper")
+        || l.contains("lyria")
+        || l.contains("veo")
+        || l.contains("audio-only")
+}
+
+/// Ensures we have a real `cloudaicompanionProject` ID from `loadCodeAssist` before calling
+/// inference endpoints (`streamGenerateContent` / `generateContent`).
+pub async fn ensure_project_id(
+    access_token: &str,
+    cached_project_id: Option<&str>,
+) -> Option<String> {
+    if let Some(pid) = cached_project_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "aicode-consumers")
+    {
+        return Some(pid.to_string());
+    }
+    let client = build_http_client()?;
+    let (fetched, _) = fetch_project_and_tier(&client, access_token).await;
+    fetched.filter(|s| !s.trim().is_empty())
+}
+
+/// Picks the best chat-capable model candidates `(model_id, supports_thinking)` for the target pool.
+/// Filters out internal/non-chat models, prioritizes recommended chat models, and prefers lighter tiers first.
+pub fn select_warmup_models(models: &[ModelQuotaInfo], pool: &str) -> Vec<(String, bool)> {
     let mut matched: Vec<&ModelQuotaInfo> = models
         .iter()
+        .filter(|m| !is_non_chat_model_id(&m.model_id))
         .filter(|m| {
             let id = m.model_id.to_ascii_lowercase();
             let name = m.display_name.to_ascii_lowercase();
@@ -655,14 +701,15 @@ pub fn select_warmup_models(models: &[ModelQuotaInfo], pool: &str) -> Vec<String
         })
         .collect();
 
-    // Prefer lightest/fastest tier first (flash / hydrogen / sonnet / mini / low / medium)
-    let weight = |m: &ModelQuotaInfo| -> u8 {
+    // Prefer recommended chat models and lighter/faster tiers first
+    let rank = |m: &ModelQuotaInfo| -> (u8, u8) {
         let s = format!(
             "{} {}",
             m.model_id.to_ascii_lowercase(),
             m.display_name.to_ascii_lowercase()
         );
-        if s.contains("flash")
+        let rec_rank = if m.recommended { 0 } else { 1 };
+        let tier_rank = if s.contains("flash")
             || s.contains("hydrogen")
             || s.contains("-mini")
             || s.contains(" mini")
@@ -673,28 +720,95 @@ pub fn select_warmup_models(models: &[ModelQuotaInfo], pool: &str) -> Vec<String
             1
         } else {
             2
-        }
+        };
+        (tier_rank, rec_rank)
     };
-    matched.sort_by_key(|m| weight(m));
+    matched.sort_by_key(|m| rank(m));
 
-    let mut out: Vec<String> = matched.into_iter().take(3).map(|m| m.model_id.clone()).collect();
+    let mut out: Vec<(String, bool)> = matched
+        .into_iter()
+        .take(5)
+        .map(|m| (m.model_id.clone(), m.supports_thinking))
+        .collect();
+
     if out.is_empty() {
         if pool == "claude" || pool == "claude_gpt" {
-            out.push("claude-sonnet-4-5".to_string());
+            out.push(("claude-sonnet-4-5-thinking".to_string(), true));
+            out.push(("claude-sonnet-4-5".to_string(), false));
         } else {
-            out.push("gemini-2.5-flash".to_string());
-            out.push("gemini-3-flash".to_string());
+            out.push(("gemini-3-flash".to_string(), false));
+            out.push(("gemini-2.5-flash".to_string(), false));
         }
     }
     out
 }
 
-/// Sends a minimal 1-token `generateContent` ping to initialize an account's 5-hour
-/// quota countdown window without meaningfully consuming quota.
+/// Builds a Cloud Code Antigravity inference payload that is safe for BOTH thinking
+/// models (omits conflicting `maxOutputTokens: 1` & `temperature: 0.0`) and non-thinking models.
+pub fn build_warmup_payload(
+    project: &str,
+    model: &str,
+    supports_thinking: bool,
+) -> serde_json::Value {
+    let mut inner_req = json!({
+        "sessionId": format!("-{}", uuid::Uuid::new_v4()),
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{ "text": "Reply with OK." }]
+            }
+        ]
+    });
+
+    if !supports_thinking {
+        inner_req["generationConfig"] = json!({
+            "maxOutputTokens": 16
+        });
+    }
+
+    json!({
+        "project": project,
+        "requestId": format!("agent-{}", uuid::Uuid::new_v4()),
+        "model": model,
+        "userAgent": "antigravity",
+        "requestType": "agent",
+        "request": inner_req
+    })
+}
+
+fn extract_concise_api_error(body: &str) -> String {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        if let Some(msg) = val
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(|m| m.as_str())
+        {
+            return msg.chars().take(180).collect();
+        }
+        if let Some(arr) = val.as_array() {
+            if let Some(msg) = arr
+                .first()
+                .and_then(|item| item.get("error"))
+                .and_then(|e| e.get("message"))
+                .and_then(|m| m.as_str())
+            {
+                return msg.chars().take(180).collect();
+            }
+        }
+    }
+    trimmed.replace(['\r', '\n'], " ").chars().take(180).collect()
+}
+
+/// Sends a minimal streaming SSE (`v1internal:streamGenerateContent?alt=sse`, fallback `generateContent`)
+/// ping to initialize an account's 5-hour quota countdown window and closes after the first SSE chunk.
 pub async fn send_warmup_ping(
     access_token: &str,
     project_id: Option<&str>,
-    model_candidates: &[String],
+    model_candidates: &[(String, bool)],
 ) -> Result<String, String> {
     let client = build_http_client().ok_or_else(|| "Failed to initialize HTTP client.".to_string())?;
     let project = project_id
@@ -703,52 +817,91 @@ pub async fn send_warmup_ping(
         .unwrap_or("aicode-consumers");
     let mut last_err = String::from("Warmup request failed.");
 
-    for model in model_candidates {
-        let payload = json!({
-            "project": project,
-            "requestId": format!("agysw-warmup-{}", uuid::Uuid::new_v4()),
-            "model": model,
-            "userAgent": "antigravity",
-            "requestType": "agent",
-            "request": {
-                "contents": [
-                    {
-                        "role": "user",
-                        "parts": [{ "text": "hi" }]
-                    }
-                ],
-                "generationConfig": {
-                    "maxOutputTokens": 1,
-                    "temperature": 0.0
-                }
-            }
-        });
+    for (model, supports_thinking) in model_candidates {
+        let payload = build_warmup_payload(project, model, *supports_thinking);
 
-        for ep in GENERATE_CONTENT_ENDPOINTS {
+        // 1. Primary: SSE streaming endpoint (required by Antigravity Claude/GPT & Gemini 4 models)
+        for ep in STREAM_GENERATE_ENDPOINTS {
             for ua in [USER_AGENTS[0], USER_AGENTS[1]] {
-                let resp = match client
+                let mut resp = match client
                     .post(ep)
                     .bearer_auth(access_token)
                     .header(reqwest::header::USER_AGENT, ua)
+                    .header(reqwest::header::ACCEPT, "text/event-stream")
                     .json(&payload)
                     .send()
                     .await
                 {
                     Ok(r) => r,
                     Err(e) => {
-                        last_err = e.to_string();
+                        last_err = format!("{model}: {e}");
                         continue;
                     }
                 };
+
                 let status = resp.status();
-                if status.is_success() {
-                    return Ok(model.clone());
-                }
                 if status == reqwest::StatusCode::UNAUTHORIZED {
                     return Err("Unauthorized (401) — token expired or revoked.".to_string());
                 }
-                last_err = format!("Warmup HTTP {status} on {model}");
+                if status.is_success() {
+                    // Read only the first SSE chunk to verify stream accepted (no embedded error) then abort stream
+                    match resp.chunk().await {
+                        Ok(Some(bytes)) => {
+                            let snippet = String::from_utf8_lossy(&bytes);
+                            if snippet.contains("\"error\"") && !snippet.contains("\"candidates\"") {
+                                let reason = extract_concise_api_error(&snippet);
+                                last_err = format!("SSE error on {model}: {reason}");
+                                continue;
+                            }
+                            return Ok(model.clone());
+                        }
+                        Ok(None) => return Ok(model.clone()),
+                        Err(e) => {
+                            last_err = format!("Stream error on {model}: {e}");
+                            continue;
+                        }
+                    }
+                }
+                let body = resp.text().await.unwrap_or_default();
+                let reason = extract_concise_api_error(&body);
+                last_err = if reason.is_empty() {
+                    format!("HTTP {status} on {model}")
+                } else {
+                    format!("HTTP {status} on {model}: {reason}")
+                };
             }
+        }
+
+        // 2. Fallback: Non-streaming generateContent
+        for ep in GENERATE_CONTENT_ENDPOINTS {
+            let resp = match client
+                .post(ep)
+                .bearer_auth(access_token)
+                .header(reqwest::header::USER_AGENT, USER_AGENTS[0])
+                .json(&payload)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    last_err = format!("{model}: {e}");
+                    continue;
+                }
+            };
+            let status = resp.status();
+            if status == reqwest::StatusCode::UNAUTHORIZED {
+                return Err("Unauthorized (401) — token expired or revoked.".to_string());
+            }
+            if status.is_success() {
+                return Ok(model.clone());
+            }
+            let body = resp.text().await.unwrap_or_default();
+            let reason = extract_concise_api_error(&body);
+            last_err = if reason.is_empty() {
+                format!("HTTP {status} on {model}")
+            } else {
+                format!("HTTP {status} on {model}: {reason}")
+            };
         }
     }
 
@@ -993,8 +1146,26 @@ mod tests {
         assert!(pool_needs_5h_warmup(&q, "claude", now));
 
         let g_models = select_warmup_models(&q.models, "gemini");
-        assert_eq!(g_models[0], "gemini-4-hydrogen");
+        assert_eq!(g_models[0].0, "gemini-4-hydrogen");
+        assert!(!g_models[0].1);
         let c_models = select_warmup_models(&q.models, "claude");
-        assert_eq!(c_models[0], "claude-sonnet-5-5");
+        assert_eq!(c_models[0].0, "claude-sonnet-5-5");
+        assert!(c_models[0].1);
+
+        // Non-chat internal models are filtered out
+        assert!(is_non_chat_model_id("tab_flash_lite_preview"));
+        assert!(is_non_chat_model_id("gemini-2.5-flash-image"));
+        assert!(!is_non_chat_model_id("gemini-4-hydrogen"));
+
+        // Thinking-safe payload omits conflicting temperature/maxOutputTokens:1
+        let thinking_payload = build_warmup_payload("proj-1", "claude-sonnet-5-5", true);
+        assert!(thinking_payload["request"].get("generationConfig").is_none());
+        assert!(thinking_payload["request"]["sessionId"].as_str().is_some());
+
+        let non_thinking_payload = build_warmup_payload("proj-1", "gemini-4-hydrogen", false);
+        assert_eq!(
+            non_thinking_payload["request"]["generationConfig"]["maxOutputTokens"],
+            16
+        );
     }
 }

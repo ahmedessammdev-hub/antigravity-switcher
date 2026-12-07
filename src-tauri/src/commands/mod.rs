@@ -32,7 +32,7 @@ use crate::types::{
     parse_jwt_claims, AccountQuota, AccountSummary, AppSettings, AuthData, AuthMode,
     AutoBackupStatus, CloseProcessesResult, LiveSessionInfo, OAuthLoginInfo, PrepareSigninOutcome,
     ProcessCheckResult, QuotaAnalytics, QuotaSnapshot, StoredAccount, SurfaceDiagnostics,
-    SwitchHistoryEntry, SwitchOutcome, SwitchTarget, WarmupOutcome,
+    SwitchHistoryEntry, SwitchOutcome, SwitchTarget, WarmupOutcome, WarmupPoolResult,
 };
 
 pub const ACCOUNTS_CHANGED_EVENT: &str = "accounts-changed";
@@ -1121,7 +1121,7 @@ pub async fn op_poll_active_live_quota() -> Result<Option<AccountSummary>> {
 }
 
 /// Pre-starts the 5-hour quota sliding window for idle 100% pools on an account
-/// using a minimal 1-token ping, then refreshes its quota to capture the new reset timer.
+/// using Antigravity's SSE streamGenerateContent endpoint, returning transparent per-pool results.
 pub async fn op_warmup_account(
     account_id: String,
     pools_override: Option<String>,
@@ -1141,6 +1141,7 @@ pub async fn op_warmup_account(
                 account_id: acc.id.clone(),
                 account_name: acc.name.clone(),
                 warmed_pools: Vec::new(),
+                results: Vec::new(),
                 skipped_reason: Some("Not a Google OAuth account.".to_string()),
                 error: None,
             });
@@ -1153,24 +1154,37 @@ pub async fn op_warmup_account(
         )
     };
 
-    // Ensure we have current quota info before deciding whether pools need warmup
-    let quota_info = match cached_quota {
-        Some(q) => q,
-        None => {
-            let refreshed = op_fetch_account_quota(account_id.clone()).await?;
-            match refreshed.quota {
-                Some(q) => q,
-                None => {
-                    return Ok(WarmupOutcome {
-                        account_id,
-                        account_name: acc_name,
-                        warmed_pools: Vec::new(),
-                        skipped_reason: Some("Quota could not be loaded.".to_string()),
-                        error: None,
-                    });
+    // Always ensure we have fresh quota, live models catalog, and real project_id before warming up
+    let needs_fresh_catalog = match cached_quota.as_ref() {
+        None => true,
+        Some(q) => q.models.is_empty() || q.project_id.is_none(),
+    };
+    let quota_info = if needs_fresh_catalog {
+        let refreshed = op_fetch_account_quota(account_id.clone()).await?;
+        // Reload potentially refreshed OAuth token as well
+        {
+            let _g = STORE_LOCK.lock().unwrap();
+            if let Ok(store) = load_accounts_store() {
+                if let Some(a) = store.accounts.iter().find(|a| a.id == account_id) {
+                    auth_data = a.auth_data.clone();
                 }
             }
         }
+        match refreshed.quota {
+            Some(q) => q,
+            None => {
+                return Ok(WarmupOutcome {
+                    account_id,
+                    account_name: acc_name,
+                    warmed_pools: Vec::new(),
+                    results: Vec::new(),
+                    skipped_reason: Some("Quota could not be loaded.".to_string()),
+                    error: None,
+                });
+            }
+        }
+    } else {
+        cached_quota.unwrap()
     };
 
     if quota_info.needs_reauth || quota_info.is_forbidden {
@@ -1178,40 +1192,74 @@ pub async fn op_warmup_account(
             account_id,
             account_name: acc_name,
             warmed_pools: Vec::new(),
+            results: Vec::new(),
             skipped_reason: Some("Account needs re-authentication.".to_string()),
-            error: None,
+            error: Some("Account needs re-authentication.".to_string()),
         });
     }
 
     let now = Utc::now();
     let target_pools: Vec<&str> = match pools_pref.trim().to_ascii_lowercase().as_str() {
         "gemini" => vec!["gemini"],
-        "claude" | "claude_gpt" => vec!["claude"],
-        _ => vec!["gemini", "claude"],
+        "claude" | "claude_gpt" => vec!["claude_gpt"],
+        _ => vec!["gemini", "claude_gpt"],
     };
 
-    let pools_to_ping: Vec<&str> = target_pools
-        .into_iter()
-        .filter(|p| force || quota::pool_needs_5h_warmup(&quota_info, p, now))
-        .collect();
+    let mut results: Vec<WarmupPoolResult> = Vec::new();
+    let mut pools_to_ping: Vec<&str> = Vec::new();
+
+    for pool in &target_pools {
+        let current_reset = match *pool {
+            "claude_gpt" => quota_info.claude_gpt_5h_reset_at.clone(),
+            _ => quota_info.five_hour_reset_at.clone(),
+        };
+        if !force && !quota::pool_needs_5h_warmup(&quota_info, pool, now) {
+            let reason = if current_reset.is_some() {
+                "5h timer already ticking".to_string()
+            } else {
+                "Pool not idle at 100% (use Force to ping anyway)".to_string()
+            };
+            results.push(WarmupPoolResult {
+                pool: (*pool).to_string(),
+                status: "skipped".to_string(),
+                model_used: None,
+                new_reset_at: current_reset,
+                detail: Some(reason),
+            });
+        } else {
+            pools_to_ping.push(*pool);
+        }
+    }
 
     if pools_to_ping.is_empty() {
         return Ok(WarmupOutcome {
             account_id,
             account_name: acc_name,
             warmed_pools: Vec::new(),
+            results,
             skipped_reason: Some("5h windows already active.".to_string()),
             error: None,
         });
     }
 
     if let Err(err) = oauth::ensure_fresh_oauth_data(&mut auth_data, false).await {
+        let err_str = err.to_string();
+        for pool in pools_to_ping {
+            results.push(WarmupPoolResult {
+                pool: pool.to_string(),
+                status: "failed".to_string(),
+                model_used: None,
+                new_reset_at: None,
+                detail: Some(err_str.clone()),
+            });
+        }
         return Ok(WarmupOutcome {
             account_id,
             account_name: acc_name,
             warmed_pools: Vec::new(),
+            results,
             skipped_reason: None,
-            error: Some(err.to_string()),
+            error: Some(err_str),
         });
     }
 
@@ -1220,51 +1268,99 @@ pub async fn op_warmup_account(
         _ => bail!("Not a Google OAuth account"),
     };
 
+    // Ensure real cloudaicompanionProject ID from loadCodeAssist (required for inference)
+    let resolved_project =
+        quota::ensure_project_id(&access_token, quota_info.project_id.as_deref()).await;
+
     let mut warmed = Vec::new();
-    let mut last_err = None;
+    let mut errors = Vec::new();
 
     for pool in pools_to_ping {
         let candidates = quota::select_warmup_models(&quota_info.models, pool);
-        match quota::send_warmup_ping(&access_token, quota_info.project_id.as_deref(), &candidates)
-            .await
+        match quota::send_warmup_ping(&access_token, resolved_project.as_deref(), &candidates).await
         {
-            Ok(_used_model) => warmed.push(pool.to_string()),
-            Err(e) => last_err = Some(e),
+            Ok(used_model) => {
+                warmed.push(pool.to_string());
+                results.push(WarmupPoolResult {
+                    pool: pool.to_string(),
+                    status: "warmed".to_string(),
+                    model_used: Some(used_model),
+                    new_reset_at: None,
+                    detail: Some("5h window started".to_string()),
+                });
+            }
+            Err(e) => {
+                errors.push(format!("{pool}: {e}"));
+                results.push(WarmupPoolResult {
+                    pool: pool.to_string(),
+                    status: "failed".to_string(),
+                    model_used: None,
+                    new_reset_at: None,
+                    detail: Some(e),
+                });
+            }
         }
     }
 
     if !warmed.is_empty() {
-        let _ = op_fetch_account_quota(account_id.clone()).await;
+        // Brief pause so Google's quota summary propagates the newly started 5h reset timer
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        if let Ok(updated) = op_fetch_account_quota(account_id.clone()).await {
+            if let Some(q) = updated.quota {
+                for r in &mut results {
+                    if r.status == "warmed" {
+                        r.new_reset_at = match r.pool.as_str() {
+                            "claude_gpt" => q.claude_gpt_5h_reset_at.clone(),
+                            _ => q.five_hour_reset_at.clone(),
+                        };
+                    }
+                }
+            }
+        }
     }
 
     Ok(WarmupOutcome {
         account_id,
         account_name: acc_name,
         warmed_pools: warmed,
+        results,
         skipped_reason: None,
-        error: last_err,
+        error: if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join(" | "))
+        },
     })
 }
 
-pub async fn op_warmup_all_accounts(force: bool) -> Result<Vec<WarmupOutcome>> {
-    let oauth_ids: Vec<String> = {
+pub async fn op_warmup_selected_accounts(
+    account_ids: Option<Vec<String>>,
+    pools_override: Option<String>,
+    force: bool,
+) -> Result<Vec<WarmupOutcome>> {
+    let target_ids: Vec<String> = {
         let _g = STORE_LOCK.lock().unwrap();
         let store = load_accounts_store()?;
+        let filter_set: Option<std::collections::HashSet<String>> = account_ids
+            .filter(|v| !v.is_empty())
+            .map(|v| v.into_iter().collect());
         store
             .accounts
             .iter()
             .filter(|a| a.auth_mode == AuthMode::GoogleOAuth)
+            .filter(|a| filter_set.as_ref().is_none_or(|set| set.contains(&a.id)))
             .map(|a| a.id.clone())
             .collect()
     };
 
     let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
     let mut handles = Vec::new();
-    for id in oauth_ids {
+    for id in target_ids {
         let permit = sem.clone().acquire_owned().await?;
+        let pools_clone = pools_override.clone();
         handles.push(tokio::spawn(async move {
             let _p = permit;
-            op_warmup_account(id, None, force).await
+            op_warmup_account(id, pools_clone, force).await
         }));
     }
 
@@ -1275,6 +1371,10 @@ pub async fn op_warmup_all_accounts(force: bool) -> Result<Vec<WarmupOutcome>> {
         }
     }
     Ok(outcomes)
+}
+
+pub async fn op_warmup_all_accounts(force: bool) -> Result<Vec<WarmupOutcome>> {
+    op_warmup_selected_accounts(None, None, force).await
 }
 
 pub fn op_export_encrypted_backup(file_path: String, password: String) -> Result<usize> {
@@ -1690,6 +1790,22 @@ pub async fn warmup_all_accounts(
     force: Option<bool>,
 ) -> Result<Vec<WarmupOutcome>, String> {
     let res = op_warmup_all_accounts(force.unwrap_or(false))
+        .await
+        .map_err(|e| e.to_string())?;
+    if res.iter().any(|o| !o.warmed_pools.is_empty()) {
+        emit_accounts_changed(&app);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn warmup_accounts(
+    app: AppHandle,
+    account_ids: Option<Vec<String>>,
+    pools: Option<String>,
+    force: Option<bool>,
+) -> Result<Vec<WarmupOutcome>, String> {
+    let res = op_warmup_selected_accounts(account_ids, pools, force.unwrap_or(false))
         .await
         .map_err(|e| e.to_string())?;
     if res.iter().any(|o| !o.warmed_pools.is_empty()) {

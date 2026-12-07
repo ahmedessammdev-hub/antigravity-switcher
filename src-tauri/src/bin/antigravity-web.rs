@@ -220,6 +220,23 @@ struct WarmupAccountArgs {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct WarmupAllArgs {
+    pools: Option<String>,
+    force: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct WarmupSelectedArgs {
+    account_ids: Vec<String>,
+    pools: Option<String>,
+    force: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct WarmupAccountsArgs {
+    account_ids: Option<Vec<String>>,
+    pools: Option<String>,
     force: Option<bool>,
 }
 
@@ -509,9 +526,33 @@ fn dispatch_invoke(
         }
         "warmup_all_accounts" => {
             let a = parse!(WarmupAllArgs);
-            rt.block_on(commands::op_warmup_all_accounts(a.force.unwrap_or(false)))
-                .and_then(|v| Ok(serde_json::to_value(v)?))
-                .map_err(|e| e.to_string())
+            rt.block_on(commands::op_warmup_selected_accounts(
+                None,
+                a.pools,
+                a.force.unwrap_or(false),
+            ))
+            .and_then(|v| Ok(serde_json::to_value(v)?))
+            .map_err(|e| e.to_string())
+        }
+        "warmup_selected_accounts" => {
+            let a = parse!(WarmupSelectedArgs);
+            rt.block_on(commands::op_warmup_selected_accounts(
+                Some(a.account_ids),
+                a.pools,
+                a.force.unwrap_or(false),
+            ))
+            .and_then(|v| Ok(serde_json::to_value(v)?))
+            .map_err(|e| e.to_string())
+        }
+        "warmup_accounts" => {
+            let a = parse!(WarmupAccountsArgs);
+            rt.block_on(commands::op_warmup_selected_accounts(
+                a.account_ids,
+                a.pools,
+                a.force.unwrap_or(false),
+            ))
+            .and_then(|v| Ok(serde_json::to_value(v)?))
+            .map_err(|e| e.to_string())
         }
         "toggle_hud_window" | "set_hud_visible" | "get_hud_visible" => {
             Ok(serde_json::Value::Bool(false))

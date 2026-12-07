@@ -128,6 +128,8 @@ enum Commands {
         #[arg(long)]
         all: bool,
         #[arg(long)]
+        pool: Option<String>,
+        #[arg(long)]
         force: bool,
         #[arg(long)]
         json: bool,
@@ -464,43 +466,44 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::Warmup {
             query,
             all,
+            pool,
             force,
             json,
         } => {
+            let print_outcome = |o: &antigravity_switcher_lib::types::WarmupOutcome| {
+                println!("• {}", o.account_name);
+                if o.results.is_empty() {
+                    println!(
+                        "    {}",
+                        o.error
+                            .as_deref()
+                            .or(o.skipped_reason.as_deref())
+                            .unwrap_or("No action")
+                    );
+                } else {
+                    for r in &o.results {
+                        let model = r.model_used.as_deref().unwrap_or("-");
+                        let detail = r.detail.as_deref().unwrap_or("");
+                        println!("    [{}] {} ({}) {}", r.pool, r.status, model, detail);
+                    }
+                }
+            };
             if all || query.is_none() {
-                let outcomes = commands::op_warmup_all_accounts(force).await?;
+                let outcomes = commands::op_warmup_selected_accounts(None, pool, force).await?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&outcomes)?);
                 } else {
-                    for o in outcomes {
-                        if !o.warmed_pools.is_empty() {
-                            println!("Warmed {}: {}", o.account_name, o.warmed_pools.join(", "));
-                        } else if let Some(err) = o.error {
-                            println!("Warmup failed for {}: {err}", o.account_name);
-                        } else {
-                            println!(
-                                "Skipped {}: {}",
-                                o.account_name,
-                                o.skipped_reason.unwrap_or_else(|| "already active".into())
-                            );
-                        }
+                    for o in &outcomes {
+                        print_outcome(o);
                     }
                 }
             } else if let Some(q) = query {
                 let found = find_account(commands::op_list_accounts()?, &q)?;
-                let o = commands::op_warmup_account(found.id, None, force).await?;
+                let o = commands::op_warmup_account(found.id, pool, force).await?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&o)?);
-                } else if !o.warmed_pools.is_empty() {
-                    println!("Warmed {}: {}", o.account_name, o.warmed_pools.join(", "));
                 } else {
-                    println!(
-                        "{}: {}",
-                        o.account_name,
-                        o.error
-                            .or(o.skipped_reason)
-                            .unwrap_or_else(|| "already active".into())
-                    );
+                    print_outcome(&o);
                 }
             }
         }

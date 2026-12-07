@@ -201,6 +201,7 @@ pub fn run() {
             commands::poll_active_live_quota,
             commands::warmup_account,
             commands::warmup_all_accounts,
+            commands::warmup_accounts,
             commands::toggle_hud_window,
             commands::set_hud_visible,
             commands::get_hud_visible,

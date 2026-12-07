@@ -587,10 +587,21 @@ pub struct AutoBackupStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WarmupPoolResult {
+    pub pool: String,
+    pub status: String, // "warmed" | "skipped" | "failed"
+    pub model_used: Option<String>,
+    pub new_reset_at: Option<String>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WarmupOutcome {
     pub account_id: String,
     pub account_name: String,
     pub warmed_pools: Vec<String>,
+    #[serde(default)]
+    pub results: Vec<WarmupPoolResult>,
     pub skipped_reason: Option<String>,
     pub error: Option<String>,
 }
