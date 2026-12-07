@@ -46,32 +46,81 @@ jobs:
       - name: Build release binaries (Desktop, Web, CLI)
         run: cargo build --manifest-path src-tauri/Cargo.toml --release --bins
 
-      - name: Build NSIS Windows installer
+      - name: Build signed NSIS Windows installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm exec tauri build --bundles nsis
 
-      - name: Generate SHA-256 checksums
+      - name: Prepare hyphenated artifacts, latest.json & SHA-256 checksums
         shell: pwsh
         run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag -or -not $tag.StartsWith("v")) {
+            $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+            $tag = "v$($pkg.version)"
+          }
+          $ver = $tag.TrimStart("v")
+
+          New-Item -ItemType Directory -Force -Path "release_artifacts" | Out-Null
           $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
-          $files = @(
-            $nsis.FullName,
-            "src-tauri/target/release/antigravity-switcher.exe",
-            "src-tauri/target/release/antigravity-web.exe",
-            "src-tauri/target/release/agysw.exe"
+          $sig = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe.sig" | Select-Object -First 1
+          if (-not $nsis) { throw "NSIS setup.exe not found" }
+          if (-not $sig) { throw "NSIS updater .sig file not found (check TAURI_SIGNING_PRIVATE_KEY secret)" }
+
+          $setupName = "Antigravity-Switcher_${ver}_x64-setup.exe"
+          $sigName = "${setupName}.sig"
+
+          Copy-Item $nsis.FullName "release_artifacts/$setupName" -Force
+          Copy-Item $sig.FullName "release_artifacts/$sigName" -Force
+          Copy-Item "src-tauri/target/release/antigravity-switcher.exe" "release_artifacts/antigravity-switcher.exe" -Force
+          Copy-Item "src-tauri/target/release/antigravity-web.exe" "release_artifacts/antigravity-web.exe" -Force
+          Copy-Item "src-tauri/target/release/agysw.exe" "release_artifacts/agysw.exe" -Force
+
+          $sigText = (Get-Content -Raw "release_artifacts/$sigName").Trim()
+          $notesFile = "RELEASE_NOTES_${tag}.md"
+          $notesText = if (Test-Path $notesFile) {
+            (Get-Content -Raw $notesFile).Trim()
+          } else {
+            "Antigravity Switcher $tag release."
+          }
+
+          $downloadUrl = "https://github.com/${{ github.repository }}/releases/download/${tag}/${setupName}"
+          $manifest = @{
+            version = $ver
+            notes = $notesText
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              "windows-x86_64" = @{
+                signature = $sigText
+                url = $downloadUrl
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Out-File -FilePath "release_artifacts/latest.json" -Encoding utf8
+
+          $hashFiles = @(
+            "release_artifacts/$setupName",
+            "release_artifacts/$sigName",
+            "release_artifacts/antigravity-switcher.exe",
+            "release_artifacts/antigravity-web.exe",
+            "release_artifacts/agysw.exe"
           )
-          $lines = $files | ForEach-Object {
+          $lines = $hashFiles | ForEach-Object {
             $h = (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower()
             "$h  $(Split-Path $_ -Leaf)"
           }
-          $lines | Out-File -FilePath "SHA256SUMS.txt" -Encoding utf8
+          $lines | Out-File -FilePath "release_artifacts/SHA256SUMS.txt" -Encoding utf8
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/antigravity-switcher.exe
-            src-tauri/target/release/antigravity-web.exe
-            src-tauri/target/release/agysw.exe
-            SHA256SUMS.txt
+            release_artifacts/Antigravity-Switcher_*_x64-setup.exe
+            release_artifacts/Antigravity-Switcher_*_x64-setup.exe.sig
+            release_artifacts/latest.json
+            release_artifacts/antigravity-switcher.exe
+            release_artifacts/antigravity-web.exe
+            release_artifacts/agysw.exe
+            release_artifacts/SHA256SUMS.txt

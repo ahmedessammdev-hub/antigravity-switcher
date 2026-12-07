@@ -4,6 +4,17 @@ All notable changes to **Antigravity Switcher** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-07
+
+### Added
+- **Signed In-App Auto-Updater (`tauri-plugin-updater` v2 + Ed25519)**:
+  - Automatically checks `https://github.com/ahmedessammdev-hub/antigravity-switcher/releases/latest/download/latest.json` 6 seconds after launch and every 6 hours in the background.
+  - Dispatches a native Windows Toast notification, highlights a subtle update pill in the Sidebar, and shows an actionable top Update Banner inside the Dashboard whenever a newer signed GitHub Release is published.
+  - Added **Update Modal** (`UpdateModal.tsx`) showing version diff, GitHub Release Notes, Ed25519 signature badge, live MB/`%` download progress bar, **Update & Restart Now**, **Later**, and **Skip This Version**.
+  - Added **App Updates** section in Settings with toggleable automatic checks and manual **Check for Updates Now**.
+- **Automated Signed GitHub Release Pipeline (`.github/workflows/release.yml`)**:
+  - Builds & signs Windows NSIS installers using `TAURI_SIGNING_PRIVATE_KEY`, normalizes asset names (`Antigravity-Switcher_<ver>_x64-setup.exe` + `.sig`), generates `latest.json` and `SHA256SUMS.txt`, and publishes everything cleanly to GitHub Releases on every `v*` tag push.
+
 ## [2.3.0] - 2026-12-07
 
 ### Added

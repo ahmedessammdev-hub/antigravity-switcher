@@ -6,7 +6,7 @@
 
 **Multi-Account Manager, Dual-Pool Quota Monitor & Instant Switcher for Google Antigravity (App, IDE & `agy` CLI)**
 
-[![Release](https://img.shields.io/badge/release-v2.3.0-4f46e5?style=flat-square)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v2.4.0-4f46e5?style=flat-square)](https://github.com/ahmedessammdev-hub/antigravity-switcher/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0891b2?style=flat-square)](#-installation)
 [![Stack](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20Rust%20%2B%20React%2019-f97316?style=flat-square)](#%EF%B8%8F-architecture)
 [![Security](https://img.shields.io/badge/vault-Windows%20DPAPI%20%2B%20ChaCha20--Poly1305-059669?style=flat-square)](#-security--privacy)
@@ -46,7 +46,7 @@
 - **Smart Rotation Queue (`Next Ready`)** — circularly rotates to the next healthy account above your threshold, skipping active, low-quota, and expired accounts (supports `balanced`, `gemini`, and `claude` pools).
 - **Dynamic System Tray Icon & Live Tooltip** — live hover tooltip (`Alex Rivera · Gemini 82%/64% · Claude 94%/88%`) and dynamically rendered status dot (`Emerald` > 40%, `Amber` 16–40%, `Rose` ≤ 15% or Re-auth needed).
 - **Always-on-Top Mini Floating HUD** — draggable compact desktop widget (`304×160`) showing live dual-pool rings, reset countdown, and 1-click `Next Ready` rotation.
-- **Smart Windows Native Notifications** — Low Quota Alert (with best alternative suggestion), Reset Alarm (`0% → 100%`), and Proactive Re-auth alerts.
+- **Smart Windows Native Notifications & Signed One-Click Auto-Updater** — Low Quota Alert (with best alternative suggestion), Reset Alarm (`0% → 100%`), Proactive Re-auth alerts, and **automatic GitHub Release update alerts** (`Ed25519`-signed via `tauri-plugin-updater`) with one-click in-app download, progress bar, and restart.
 
 ### 🔐 Vault Security & Scheduled Encrypted Backups
 - **Windows DPAPI Encryption at Rest** (`dpapi:v1:<base64>`) — OAuth access/refresh tokens and API keys in `accounts.json` are encrypted to your Windows user profile via `CryptProtectData`.
@@ -102,13 +102,13 @@
 
 ## 📦 Installation
 
-### Option 1 — Windows Installer (Recommended)
-1. Download **`Antigravity Switcher_2.3.0_x64-setup.exe`** from the [Releases](../../releases) page.
-2. Run the NSIS installer — it installs cleanly for your Windows user with optional Launch on Windows Startup.
+### Option 1 — Windows Installer (Recommended, With Auto-Updates)
+1. Download **`Antigravity-Switcher_2.4.0_x64-setup.exe`** from the [Latest Release](https://github.com/ahmedessammdev-hub/antigravity-switcher/releases/latest) page.
+2. Run the NSIS installer — it installs cleanly for your Windows user with optional Launch on Windows Startup and built-in automatic update checks.
 3. Click **Add Account → Generate Login Link & Sign In** (or **Capture Live** if you are already signed into Antigravity).
 
 ### Option 2 — Portable Binaries / CLI / Web Dashboard
-Download the portable binaries from [Releases](../../releases):
+Download the portable binaries from [Latest Release](https://github.com/ahmedessammdev-hub/antigravity-switcher/releases/latest):
 - `antigravity-switcher.exe` — Portable desktop app
 - `antigravity-web.exe` — Local web server (`http://127.0.0.1:3215`)
 - `agysw.exe` — Command-line interface (add to your `PATH` to run `agysw` from anywhere)
@@ -227,7 +227,7 @@ pnpm exec tauri build --bundles nsis
 ```
 
 Built artifacts appear in:
-- `src-tauri/target/release/bundle/nsis/Antigravity Switcher_2.3.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/Antigravity Switcher_2.4.0_x64-setup.exe`
 - `src-tauri/target/release/antigravity-switcher.exe`
 - `src-tauri/target/release/antigravity-web.exe`
 - `src-tauri/target/release/agysw.exe`
